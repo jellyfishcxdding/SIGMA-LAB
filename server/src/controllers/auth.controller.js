@@ -136,26 +136,12 @@ export async function googleLogin(req, res) {
       );
       user = emailUsers[0];
 
-      if (user?.google_id && user.google_id !== payload.sub) {
-        return res.status(409).json({ message: "Email sudah terhubung ke akun Google lain" });
-      }
-
       if (user) {
-        if (!user.google_id) {
-          await pool.query(
-            "UPDATE users SET google_id = ? WHERE id = ? AND google_id IS NULL",
-            [payload.sub, user.id]
-          );
-          const [linkedUsers] = await pool.query(
-            "SELECT id, name, email, role, google_id FROM users WHERE id = ?",
-            [user.id]
-          );
-          user = linkedUsers[0];
-        }
-
-        if (user.google_id !== payload.sub) {
-          return res.status(409).json({ message: "Email sudah terhubung ke akun Google lain" });
-        }
+        return res.status(409).json({
+          message: user.google_id
+            ? "Email sudah terhubung ke akun Google lain"
+            : "Email sudah terdaftar. Masuk dengan email dan password",
+        });
       } else {
         const name = String(payload.name || email.split("@")[0]).slice(0, 100);
         const [result] = await pool.query(
