@@ -39,3 +39,7 @@ All `/api/admin` endpoints require a valid session cookie for a user whose role 
 - `POST`, `PUT /:id`, and `DELETE /:id` on `/api/admin/projects` manage projects. Project status must be `open`, `in_progress`, or `done`.
 - `POST`, `PUT /:id`, and `DELETE /:id` on `/api/admin/portfolios` manage portfolio records.
 - `GET /api/admin/project-requests` lists requests. `PATCH /api/admin/project-requests/:id/status` updates status to `pending`, `approved`, or `rejected`.
+
+## Project request API
+
+`POST /api/project-requests` accepts a JSON body with `projectName`, `description`, `name`, and `email`. It creates a pending request and returns `201` with a `requestId`; invalid input returns `400`.

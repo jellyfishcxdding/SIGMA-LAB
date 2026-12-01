@@ -6,6 +6,7 @@ import process from "node:process";
 import adminRoutes from "./routes/admin.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import contentRoutes from "./routes/content.routes.js";
+import projectRequestRoutes from "./routes/project-request.routes.js";
 
 const app = express();
 if (process.env.NODE_ENV === "production" && !process.env.CLIENT_URL) {
@@ -29,8 +30,7 @@ app.use(cookieParser());
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api", contentRoutes);
-app.use("/api/admin", adminRoutes);
-app.use("/api", contentRoutes);
+app.use("/api/project-requests", projectRequestRoutes);
 
 // Health Check
 app.get("/api/health", (req, res) => {
