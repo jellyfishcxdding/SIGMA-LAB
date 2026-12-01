@@ -1,35 +1,89 @@
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
+import { Buffer } from "node:buffer";
 import { OAuth2Client } from "google-auth-library";
 import process from "node:process";
 import { pool } from "../../config/db.js";
+import { hashAuthToken, sendAuthTokenEmail } from "../utils/auth-tokens.js";
+import { clearSession, issueSession } from "../utils/session.js";
 
 const googleClient = new OAuth2Client();
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const minimumPasswordLength = 8;
+const maximumPasswordBytes = 72;
+const dummyPasswordHash = bcrypt.hashSync("not-a-real-user-password", 10);
 
-const signToken = (user) => {
-  if (!process.env.JWT_SECRET) {
-    throw new Error("JWT_SECRET belum dikonfigurasi");
-  }
-  return jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, {
-    expiresIn: "7d",
-  });
-};
-
-const normalizeEmail = (email) => String(email).trim().toLowerCase();
+const normalizeEmail = (email) => email.trim().toLowerCase();
+const publicUser = ({ id, name, email, role }) => ({ id, name, email, role });
 
 const sendDatabaseError = (res, error) => {
   console.error("Database/auth error:", error);
   return res.status(500).json({ message: "Terjadi kesalahan pada server" });
 };
 
+const validateCredentials = ({ email, password }) => (
+  typeof email === "string" &&
+  email.length <= 150 &&
+  emailPattern.test(email.trim()) &&
+  typeof password === "string" &&
+  password.length > 0 &&
+  Buffer.byteLength(password, "utf8") <= maximumPasswordBytes
+);
+
+const validatePassword = (password) => (
+  password.length >= minimumPasswordLength &&
+  Buffer.byteLength(password, "utf8") <= maximumPasswordBytes
+);
+
+async function consumeAuthToken(token, purpose, updateUser) {
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [tokens] = await connection.query(
+      `SELECT id, user_id
+       FROM auth_tokens
+       WHERE token_hash = ? AND purpose = ? AND expires_at > NOW()
+       FOR UPDATE`,
+      [hashAuthToken(token), purpose]
+    );
+
+    if (!tokens[0]) {
+      await connection.rollback();
+      return false;
+    }
+
+    await updateUser(connection, tokens[0].user_id);
+    const [deleted] = await connection.query("DELETE FROM auth_tokens WHERE id = ?", [
+      tokens[0].id,
+    ]);
+    if (deleted.affectedRows !== 1) {
+      await connection.rollback();
+      return false;
+    }
+    await connection.commit();
+    return true;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
 export async function register(req, res) {
   const { name, email, password } = req.body ?? {};
 
-  if (!name?.trim() || !email?.trim() || !password) {
-    return res.status(400).json({ message: "Nama, email, dan password wajib diisi" });
-  }
-  if (password.length < 8) {
-    return res.status(400).json({ message: "Password minimal 8 karakter" });
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    name.trim().length > 100 ||
+    !validateCredentials({ email, password }) ||
+    !validatePassword(password)
+  ) {
+    return res.status(400).json({
+      message: `Nama dan email wajib valid; password harus ${minimumPasswordLength}-${maximumPasswordBytes} byte`,
+    });
   }
 
   try {
@@ -41,17 +95,25 @@ export async function register(req, res) {
 
     const hash = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      "INSERT INTO users (name, email, password) VALUES (?, ?, ?)",
+      "INSERT INTO users (name, email, password, email_verified) VALUES (?, ?, ?, 0)",
       [name.trim(), normalizedEmail, hash]
     );
 
-    const [rows] = await pool.query(
-      "SELECT id, name, email, role FROM users WHERE id = ?",
-      [result.insertId]
-    );
-    const user = rows[0];
+    try {
+      await sendAuthTokenEmail(
+        { id: result.insertId, name: name.trim(), email: normalizedEmail },
+        "email_verification"
+      );
+    } catch (error) {
+      console.error("Verification email delivery failed:", error);
+      return res.status(503).json({
+        message: "Akun dibuat, tetapi email verifikasi belum terkirim. Coba kirim ulang verifikasi.",
+      });
+    }
 
-    return res.status(201).json({ token: signToken(user), user });
+    return res.status(201).json({
+      message: "Pendaftaran berhasil. Periksa email untuk memverifikasi akun sebelum masuk.",
+    });
   } catch (error) {
     if (error?.code === "ER_DUP_ENTRY") {
       return res.status(409).json({ message: "Email sudah terdaftar" });
@@ -61,28 +123,29 @@ export async function register(req, res) {
 }
 
 export async function login(req, res) {
-  const { email, password } = req.body ?? {};
-
-  if (!email?.trim() || !password) {
-    return res.status(400).json({ message: "Email dan password wajib diisi" });
+  const { email, password, remember } = req.body ?? {};
+  if (!validateCredentials({ email, password })) {
+    return res.status(400).json({ message: "Email dan password wajib diisi dengan format valid" });
   }
 
   try {
     const [rows] = await pool.query(
-      "SELECT id, name, email, password, role FROM users WHERE email = ?",
+      `SELECT id, name, email, password, role, email_verified, session_version
+       FROM users WHERE email = ?`,
       [normalizeEmail(email)]
     );
     const user = rows[0];
+    const passwordMatches = await bcrypt.compare(password, user?.password || dummyPasswordHash);
 
-    const valid = user?.password && (await bcrypt.compare(password, user.password));
-    if (!valid) {
+    if (!user || !passwordMatches) {
       return res.status(401).json({ message: "Email atau password salah" });
     }
+    if (!user.email_verified) {
+      return res.status(403).json({ message: "Verifikasi email sebelum masuk" });
+    }
 
-    return res.json({
-      token: signToken(user),
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    });
+    issueSession(res, user, remember === true);
+    return res.json({ user: publicUser(user) });
   } catch (error) {
     return sendDatabaseError(res, error);
   }
@@ -115,7 +178,12 @@ export async function googleLogin(req, res) {
     return res.status(401).json({ message: "Token Google tidak valid" });
   }
 
-  if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+  if (
+    !payload?.sub ||
+    !payload.email ||
+    payload.email.length > 150 ||
+    payload.email_verified !== true
+  ) {
     return res.status(401).json({ message: "Akun Google tidak memiliki email terverifikasi" });
   }
 
@@ -124,7 +192,8 @@ export async function googleLogin(req, res) {
 
   try {
     const [googleUsers] = await pool.query(
-      "SELECT id, name, email, role, google_id FROM users WHERE google_id = ?",
+      `SELECT id, name, email, role, google_id, email_verified, session_version
+       FROM users WHERE google_id = ?`,
       [payload.sub]
     );
     user = googleUsers[0];
@@ -142,18 +211,25 @@ export async function googleLogin(req, res) {
             ? "Email sudah terhubung ke akun Google lain"
             : "Email sudah terdaftar. Masuk dengan email dan password",
         });
-      } else {
-        const name = String(payload.name || email.split("@")[0]).slice(0, 100);
-        const [result] = await pool.query(
-          "INSERT INTO users (name, email, password, google_id) VALUES (?, ?, NULL, ?)",
-          [name, email, payload.sub]
-        );
-        const [createdUsers] = await pool.query(
-          "SELECT id, name, email, role FROM users WHERE id = ?",
-          [result.insertId]
-        );
-        user = createdUsers[0];
       }
+
+      const name = String(payload.name || email.split("@")[0]).slice(0, 100);
+      const [result] = await pool.query(
+        `INSERT INTO users (name, email, password, google_id, email_verified)
+         VALUES (?, ?, NULL, ?, 1)`,
+        [name, email, payload.sub]
+      );
+      user = {
+        id: result.insertId,
+        name,
+        email,
+        role: "user",
+        email_verified: 1,
+        session_version: 0,
+      };
+    } else if (!user.email_verified) {
+      await pool.query("UPDATE users SET email_verified = 1 WHERE id = ?", [user.id]);
+      user.email_verified = 1;
     }
   } catch (error) {
     if (error?.code === "ER_DUP_ENTRY") {
@@ -162,20 +238,111 @@ export async function googleLogin(req, res) {
     return sendDatabaseError(res, error);
   }
 
-  return res.json({
-    token: signToken(user),
-    user: { id: user.id, name: user.name, email: user.email, role: user.role },
-  });
+  issueSession(res, user);
+  return res.json({ user: publicUser(user) });
+}
+
+export async function verifyEmail(req, res) {
+  const { token } = req.body ?? {};
+  try {
+    const verified = await consumeAuthToken(token, "email_verification", async (connection, userId) => {
+      await connection.query("UPDATE users SET email_verified = 1 WHERE id = ?", [userId]);
+    });
+    if (!verified) return res.status(400).json({ message: "Link verifikasi tidak valid atau kedaluwarsa" });
+    return res.json({ message: "Email berhasil diverifikasi. Silakan masuk." });
+  } catch (error) {
+    return sendDatabaseError(res, error);
+  }
+}
+
+export async function resendVerification(req, res) {
+  const { email } = req.body ?? {};
+  if (typeof email !== "string" || !emailPattern.test(email.trim())) {
+    return res.status(400).json({ message: "Format email tidak valid" });
+  }
+
+  try {
+    const [rows] = await pool.query(
+      "SELECT id, name, email FROM users WHERE email = ? AND email_verified = 0",
+      [normalizeEmail(email)]
+    );
+    if (rows[0]) {
+      try {
+        await sendAuthTokenEmail(rows[0], "email_verification");
+      } catch (error) {
+        console.error("Verification email resend failed:", error);
+      }
+    }
+    return res.status(202).json({
+      message: "Jika akun belum diverifikasi, instruksi verifikasi akan dikirim ke email tersebut.",
+    });
+  } catch (error) {
+    return sendDatabaseError(res, error);
+  }
+}
+
+export async function forgotPassword(req, res) {
+  const { email } = req.body ?? {};
+  if (typeof email !== "string" || !emailPattern.test(email.trim())) {
+    return res.status(400).json({ message: "Format email tidak valid" });
+  }
+
+  try {
+    const [rows] = await pool.query(
+      "SELECT id, name, email FROM users WHERE email = ? AND password IS NOT NULL",
+      [normalizeEmail(email)]
+    );
+    if (rows[0]) {
+      try {
+        await sendAuthTokenEmail(rows[0], "password_reset");
+      } catch (error) {
+        console.error("Password reset email delivery failed:", error);
+      }
+    }
+    return res.status(202).json({
+      message: "Jika akun dengan email tersebut tersedia, instruksi reset password akan dikirim.",
+    });
+  } catch (error) {
+    return sendDatabaseError(res, error);
+  }
+}
+
+export async function resetPassword(req, res) {
+  const { token, password } = req.body ?? {};
+  if (typeof password !== "string" || !validatePassword(password)) {
+    return res.status(400).json({
+      message: `Password harus ${minimumPasswordLength}-${maximumPasswordBytes} byte`,
+    });
+  }
+
+  try {
+    const passwordHash = await bcrypt.hash(password, 10);
+    const reset = await consumeAuthToken(token, "password_reset", async (connection, userId) => {
+      await connection.query(
+        "UPDATE users SET password = ?, session_version = session_version + 1 WHERE id = ?",
+        [passwordHash, userId]
+      );
+    });
+    if (!reset) return res.status(400).json({ message: "Link reset tidak valid atau kedaluwarsa" });
+    return res.json({ message: "Password berhasil diubah. Silakan masuk kembali." });
+  } catch (error) {
+    return sendDatabaseError(res, error);
+  }
+}
+
+export function logout(req, res) {
+  clearSession(res);
+  return res.json({ message: "Berhasil keluar" });
 }
 
 export async function me(req, res) {
   try {
     const [rows] = await pool.query(
-      "SELECT id, name, email, role FROM users WHERE id = ?",
+      "SELECT id, name, email, role, email_verified FROM users WHERE id = ?",
       [req.user.id]
     );
     if (!rows[0]) return res.status(404).json({ message: "User tidak ditemukan" });
-    return res.json({ user: rows[0] });
+    return res.json({ user: publicUser(rows[0]), emailVerified: Boolean(rows[0].email_verified) });
   } catch (error) {
     return sendDatabaseError(res, error);
   }

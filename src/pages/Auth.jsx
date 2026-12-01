@@ -23,6 +23,9 @@ function AuthPage({ mode }) {
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [registeredEmail, setRegisteredEmail] = useState('')
+  const [resending, setResending] = useState(false)
   const [googleError, setGoogleError] = useState('')
   const googleButtonRef = useRef(null)
   const redirect = new URLSearchParams(window.location.search).get('redirect')
@@ -61,6 +64,7 @@ function AuthPage({ mode }) {
             const response = await fetch(`${apiUrl}/api/auth/google`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
               body: JSON.stringify({ credential }),
             })
             const data = await response.json().catch(() => ({}))
@@ -69,8 +73,6 @@ function AuthPage({ mode }) {
               throw new Error(data.message || 'Login Google gagal')
             }
 
-            localStorage.setItem('sigma_token', data.token)
-            localStorage.setItem('sigma_user', JSON.stringify(data.user))
             window.location.assign(postAuthRedirect)
           } catch (requestError) {
             setGoogleError(requestError.message || 'Tidak dapat terhubung ke server')
@@ -116,6 +118,7 @@ function AuthPage({ mode }) {
   async function handleSubmit(event) {
     event.preventDefault()
     setError('')
+    setNotice('')
 
     const form = new FormData(event.currentTarget)
     const email = String(form.get('email') || '').trim()
@@ -136,25 +139,56 @@ function AuthPage({ mode }) {
     try {
       const body = isRegister
         ? { name: String(form.get('name') || '').trim(), email, password }
-        : { email, password }
+        : { email, password, remember: form.get('remember') === 'on' }
       const response = await fetch(`${apiUrl}/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(body),
       })
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
+        if (isRegister && response.status === 503) {
+          setRegisteredEmail(email)
+          setError(data.message || 'Email verifikasi belum terkirim. Coba kirim ulang.')
+          return
+        }
         throw new Error(data.message || 'Permintaan gagal')
       }
 
-      localStorage.setItem('sigma_token', data.token)
-      localStorage.setItem('sigma_user', JSON.stringify(data.user))
+      if (isRegister) {
+        setRegisteredEmail(email)
+        setNotice(data.message)
+        return
+      }
+
       window.location.assign(postAuthRedirect)
     } catch (requestError) {
       setError(requestError.message || 'Tidak dapat terhubung ke server')
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  async function handleResendVerification() {
+    setResending(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(`${apiUrl}/api/auth/resend-verification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: registeredEmail }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.message || 'Gagal mengirim ulang email')
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.message || 'Tidak dapat terhubung ke server')
+    } finally {
+      setResending(false)
     }
   }
 
@@ -189,7 +223,21 @@ function AuthPage({ mode }) {
               : 'Masukkan email dan password akunmu.'}
           </p>
 
-          <form className="auth-form" onSubmit={handleSubmit}>
+          {registeredEmail ? (
+            <div className="auth-form">
+              {notice && <p className="form-success" role="status">{notice}</p>}
+              {error && <p className="auth-error" role="alert">{error}</p>}
+              <button
+                className="auth-submit"
+                type="button"
+                disabled={resending}
+                onClick={handleResendVerification}
+              >
+                {resending ? 'Mengirim...' : 'Kirim ulang verifikasi'}
+              </button>
+              <a className="auth-inline-button" href="/login">Kembali ke login</a>
+            </div>
+          ) : <form className="auth-form" onSubmit={handleSubmit}>
             {isRegister && (
               <>
                 <label className="auth-field">
@@ -275,18 +323,25 @@ function AuthPage({ mode }) {
                   <input name="remember" type="checkbox" />
                   <span>Ingat saya</span>
                 </label>
-                <button className="auth-inline-button" type="button">
+                <a className="auth-inline-button" href="/forgot-password">
                   Lupa password?
-                </button>
+                </a>
               </div>
             )}
 
             {error && <p className="auth-error" role="alert">{error}</p>}
+            {notice && <p className="form-success" role="status">{notice}</p>}
 
             <button className="auth-submit" type="submit" disabled={submitting}>
               {submitting ? 'Memproses...' : isRegister ? 'Buat Akun' : 'Masuk'}
             </button>
-          </form>
+          </form>}
+
+          {!isRegister && (
+            <p className="auth-card__switch">
+              Email belum diverifikasi? <a href="/resend-verification">Kirim ulang verifikasi</a>
+            </p>
+          )}
 
           {!isRegister && (
             <>
