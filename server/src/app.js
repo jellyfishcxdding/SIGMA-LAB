@@ -1,7 +1,9 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import process from "node:process";
 import authRoutes from "./routes/auth.routes.js";
+import projectRequestRoutes from "./routes/project-request.routes.js";
 
 const app = express();
 
@@ -14,6 +16,7 @@ app.use(express.json());
 
 // Authentication Routes
 app.use("/api/auth", authRoutes);
+app.use("/api/project-requests", projectRequestRoutes);
 
 // Health Check
 app.get("/api/health", (req, res) => {
