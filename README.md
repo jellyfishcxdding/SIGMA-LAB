@@ -19,3 +19,12 @@ If you are developing a production application, we recommend using TypeScript wi
 
 - `GET /api/projects` returns `{ "projects": [...] }` with each record's `id`, `title`, `description`, `image`, `status`, and `created_at`.
 - `GET /api/portfolios` returns `{ "portfolios": [...] }` with each record's `id`, `name`, `creator`, `image`, `url`, `description`, and `created_at`.
+
+## Admin API
+
+All `/api/admin` endpoints require a valid bearer token for a user whose role is `admin`.
+
+- `GET /api/admin/projects` and `GET /api/admin/portfolios` list records.
+- `POST`, `PUT /:id`, and `DELETE /:id` on `/api/admin/projects` manage projects. Project status must be `open`, `in_progress`, or `done`.
+- `POST`, `PUT /:id`, and `DELETE /:id` on `/api/admin/portfolios` manage portfolio records.
+- `GET /api/admin/project-requests` lists requests. `PATCH /api/admin/project-requests/:id/status` updates status to `pending`, `approved`, or `rejected`.

@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import process from "node:process";
 
 export function authenticate(req, res, next) {
   const header = req.headers.authorization ?? "";
