@@ -25,3 +25,17 @@ If you are developing a production application, we recommend using TypeScript wi
 Password registration requires email verification. Authenticated sessions are held in an HTTP-only, SameSite=Lax cookie; login and Google login requests must include credentials. Failed login attempts are limited to five per IP per 15 minutes; email-send actions are limited to three per IP per 15 minutes, and token verification/reset attempts to ten per IP per 15 minutes.
 
 Verification links expire after 24 hours; password reset links expire after 30 minutes. Tokens are stored as hashes and consumed once. Password reset invalidates existing sessions. The in-memory rate-limit store is suitable for a single server instance; use a shared store such as Redis when running multiple instances.
+
+## Project and portfolio APIs
+
+- `GET /api/projects` returns `{ "projects": [...] }` with each record's `id`, `title`, `description`, `image`, `status`, and `created_at`.
+- `GET /api/portfolios` returns `{ "portfolios": [...] }` with each record's `id`, `name`, `creator`, `image`, `url`, `description`, and `created_at`.
+
+## Admin API
+
+All `/api/admin` endpoints require a valid session cookie for a user whose role is `admin`.
+
+- `GET /api/admin/projects` and `GET /api/admin/portfolios` list records.
+- `POST`, `PUT /:id`, and `DELETE /:id` on `/api/admin/projects` manage projects. Project status must be `open`, `in_progress`, or `done`.
+- `POST`, `PUT /:id`, and `DELETE /:id` on `/api/admin/portfolios` manage portfolio records.
+- `GET /api/admin/project-requests` lists requests. `PATCH /api/admin/project-requests/:id/status` updates status to `pending`, `approved`, or `rejected`.
