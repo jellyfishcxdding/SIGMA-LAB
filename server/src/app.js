@@ -47,7 +47,16 @@ app.use((req, res) => {
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   console.error("Unhandled API error:", error);
-  res.status(500).json({ message: "Terjadi kesalahan pada server" });
+  if (error?.type === "entity.parse.failed") {
+    return res.status(400).json({ message: "JSON request tidak valid" });
+  }
+  if (error?.status === 413 || error?.type === "entity.too.large") {
+    return res.status(413).json({ message: "Ukuran request terlalu besar" });
+  }
+  if (Number.isInteger(error?.status) && error.status >= 400 && error.status < 500) {
+    return res.status(error.status).json({ message: "Request tidak valid" });
+  }
+  return res.status(500).json({ message: "Terjadi kesalahan pada server" });
 });
 
 const PORT = process.env.PORT || 5000;

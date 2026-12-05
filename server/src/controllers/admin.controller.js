@@ -17,6 +17,16 @@ const parseId = (value) => {
   return Number.isSafeInteger(id) && id <= 2147483647 ? id : null;
 };
 
+const isHttpUrl = (value) => {
+  if (value === null) return true;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+};
+
 const sendDatabaseError = (res, resource, error) => {
   console.error(`${resource} admin database error:`, error);
   return res.status(500).json({ message: "Terjadi kesalahan pada server" });
@@ -123,6 +133,7 @@ export async function createPortfolio(req, res) {
     creator === undefined ||
     image === undefined ||
     url === undefined ||
+    !isHttpUrl(url) ||
     description === undefined
   ) {
     return res.status(400).json({ message: "Data portofolio tidak valid" });
@@ -158,6 +169,7 @@ export async function updatePortfolio(req, res) {
     creator === undefined ||
     image === undefined ||
     url === undefined ||
+    !isHttpUrl(url) ||
     description === undefined
   ) {
     return res.status(400).json({ message: "Data portofolio tidak valid" });
@@ -213,9 +225,11 @@ export async function listProjectRequests(req, res) {
 
 export async function updateProjectRequestStatus(req, res) {
   const id = parseId(req.params.id);
-  const { status } = req.body ?? {};
+  const body = req.body;
 
   if (!id) return res.status(400).json({ message: "ID request tidak valid" });
+  if (!isRecord(body)) return res.status(400).json({ message: "Status request tidak valid" });
+  const { status } = body;
   if (!["pending", "approved", "rejected"].includes(status)) {
     return res.status(400).json({ message: "Status request tidak valid" });
   }

@@ -14,6 +14,11 @@ const dummyPasswordHash = bcrypt.hashSync("not-a-real-user-password", 10);
 
 const normalizeEmail = (email) => email.trim().toLowerCase();
 const publicUser = ({ id, name, email, role }) => ({ id, name, email, role });
+const isValidEmail = (email) => (
+  typeof email === "string" &&
+  email.trim().length <= 150 &&
+  emailPattern.test(email.trim())
+);
 
 const sendDatabaseError = (res, error) => {
   console.error("Database/auth error:", error);
@@ -21,9 +26,7 @@ const sendDatabaseError = (res, error) => {
 };
 
 const validateCredentials = ({ email, password }) => (
-  typeof email === "string" &&
-  email.length <= 150 &&
-  emailPattern.test(email.trim()) &&
+  isValidEmail(email) &&
   typeof password === "string" &&
   password.length > 0 &&
   Buffer.byteLength(password, "utf8") <= maximumPasswordBytes
@@ -124,7 +127,8 @@ export async function register(req, res) {
 
 export async function login(req, res) {
   const { email, password, remember } = req.body ?? {};
-  if (!validateCredentials({ email, password })) {
+  if (!validateCredentials({ email, password }) ||
+      (remember !== undefined && typeof remember !== "boolean")) {
     return res.status(400).json({ message: "Email dan password wajib diisi dengan format valid" });
   }
 
@@ -158,7 +162,7 @@ export async function googleLogin(req, res) {
   if (!clientId) {
     return res.status(503).json({ message: "Login Google belum dikonfigurasi" });
   }
-  if (typeof credential !== "string" || !credential) {
+  if (typeof credential !== "string" || !credential || credential.length > 8192) {
     return res.status(400).json({ message: "Token Google wajib diisi" });
   }
 
@@ -180,8 +184,7 @@ export async function googleLogin(req, res) {
 
   if (
     !payload?.sub ||
-    !payload.email ||
-    payload.email.length > 150 ||
+    !isValidEmail(payload.email) ||
     payload.email_verified !== true
   ) {
     return res.status(401).json({ message: "Akun Google tidak memiliki email terverifikasi" });
@@ -257,7 +260,7 @@ export async function verifyEmail(req, res) {
 
 export async function resendVerification(req, res) {
   const { email } = req.body ?? {};
-  if (typeof email !== "string" || !emailPattern.test(email.trim())) {
+  if (!isValidEmail(email)) {
     return res.status(400).json({ message: "Format email tidak valid" });
   }
 
@@ -283,7 +286,7 @@ export async function resendVerification(req, res) {
 
 export async function forgotPassword(req, res) {
   const { email } = req.body ?? {};
-  if (typeof email !== "string" || !emailPattern.test(email.trim())) {
+  if (!isValidEmail(email)) {
     return res.status(400).json({ message: "Format email tidak valid" });
   }
 

@@ -1,9 +1,15 @@
 import { pool } from "../../config/db.js";
 
 const isEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 export async function createProjectRequest(req, res) {
-  const { projectName, description, name, email } = req.body ?? {};
+  const body = req.body;
+  if (!isRecord(body)) {
+    return res.status(400).json({ message: "Data request tidak valid" });
+  }
+
+  const { projectName, description, name, email } = body;
 
   if (
     typeof projectName !== "string" ||
