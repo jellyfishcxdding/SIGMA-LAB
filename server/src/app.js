@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import { Buffer } from "node:buffer";
 import process from "node:process";
 import adminRoutes from "./routes/admin.routes.js";
 import authRoutes from "./routes/auth.routes.js";
@@ -10,12 +11,49 @@ import projectRequestRoutes from "./routes/project-request.routes.js";
 
 const app = express();
 app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false);
-if (process.env.NODE_ENV === "production" && !process.env.CLIENT_URL) {
-  throw new Error("CLIENT_URL wajib dikonfigurasi untuk production");
+const isProduction = process.env.NODE_ENV === "production";
+if (isProduction) {
+  const requiredVariables = [
+    "CLIENT_URL",
+    "JWT_SECRET",
+    "DB_HOST",
+    "DB_NAME",
+    "DB_USER",
+    "DB_PASSWORD",
+    "SMTP_HOST",
+    "SMTP_FROM",
+  ];
+  const missingVariables = requiredVariables.filter((name) => !process.env[name]);
+  if (missingVariables.length > 0) {
+    throw new Error(`Konfigurasi production wajib diisi: ${missingVariables.join(", ")}`);
+  }
+  if (Buffer.byteLength(process.env.JWT_SECRET, "utf8") < 32) {
+    throw new Error("JWT_SECRET production harus berisi minimal 32 byte acak");
+  }
+  if (Boolean(process.env.SMTP_USER) !== Boolean(process.env.SMTP_PASSWORD)) {
+    throw new Error("SMTP_USER dan SMTP_PASSWORD harus diisi bersama");
+  }
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+    throw new Error("SMTP_PORT production tidak valid");
+  }
+  if (!["true", "false"].includes(process.env.SMTP_SECURE || "false")) {
+    throw new Error("SMTP_SECURE harus bernilai true atau false");
+  }
 }
 const clientOrigin = new URL(process.env.CLIENT_URL || "http://localhost:5173").origin;
-if (process.env.NODE_ENV === "production" && !clientOrigin.startsWith("https://")) {
-  throw new Error("CLIENT_URL harus menggunakan HTTPS untuk production");
+if (isProduction) {
+  const clientUrl = new URL(process.env.CLIENT_URL);
+  if (
+    clientUrl.protocol !== "https:" ||
+    clientUrl.pathname !== "/" ||
+    clientUrl.search ||
+    clientUrl.hash ||
+    clientUrl.username ||
+    clientUrl.password
+  ) {
+    throw new Error("CLIENT_URL production harus berupa HTTPS origin tanpa path");
+  }
 }
 
 app.use(cors({

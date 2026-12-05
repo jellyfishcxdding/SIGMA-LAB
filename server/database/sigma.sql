@@ -164,6 +164,19 @@ CREATE TABLE `auth_tokens` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 --
+-- Schema migration history for migrations already represented by this schema.
+--
+CREATE TABLE `schema_migrations` (
+  `version` varchar(255) NOT NULL,
+  `applied_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`version`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO `schema_migrations` (`version`) VALUES
+  ('20261130_add_google_oauth.sql'),
+  ('20261201_auth_security.sql');
+
+--
 -- Constraints for dumped tables
 --
 
