@@ -1,34 +1,77 @@
-# React + Vite
+# SIGMA-LAB
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+SIGMA-LAB adalah aplikasi web untuk memperkenalkan Sigma Lab, menampilkan portofolio dan project, serta menerima pengajuan project. Aplikasi terdiri dari frontend React, REST API Express.js, dan database MySQL.
 
-Currently, two official plugins are available:
+## Fitur
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Halaman publik: landing page, beranda, tentang, portofolio, dan daftar project.
+- Pengajuan project melalui form yang terhubung ke API.
+- Registrasi dan login dengan email/password atau Google.
+- Verifikasi email, lupa password, reset password, dan logout.
+- Sesi login menggunakan cookie `HttpOnly`, pembatasan percobaan login, dan validasi input.
+- API admin untuk mengelola project, portofolio, dan status pengajuan.
 
-## React Compiler
+## Teknologi
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **Frontend:** React 19, Vite
+- **Backend:** Node.js, Express 5
+- **Database:** MySQL
+- **Deploy:** Docker Compose, Nginx, Caddy
 
-## Expanding the ESLint configuration
+## Menjalankan secara lokal
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Persiapkan Node.js 22.12 atau lebih baru dan MySQL 8.4. Buat database `sigma_db`, lalu terapkan schema awal dari `server/database/sigma.sql`. Untuk database yang sudah ada, gunakan migrasi yang sesuai di `server/database/migrations`.
 
-## Project and portfolio APIs
+Salin file contoh konfigurasi:
 
-- `GET /api/projects` returns `{ "projects": [...] }` with each record's `id`, `title`, `description`, `image`, `status`, and `created_at`.
-- `GET /api/portfolios` returns `{ "portfolios": [...] }` with each record's `id`, `name`, `creator`, `image`, `url`, `description`, and `created_at`.
+```powershell
+Copy-Item .env.example .env
+Copy-Item server\.env.example server\.env
+```
 
-## Admin API
+Atur `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, dan `JWT_SECRET` di `server/.env`. Untuk konfigurasi lokal, `CLIENT_URL` harus sesuai origin frontend, biasanya `http://localhost:5173`. SMTP diperlukan agar verifikasi email dan reset password dapat mengirim email. Login Google bersifat opsional; jika digunakan, isi client ID yang sama pada konfigurasi frontend dan backend.
 
-All `/api/admin` endpoints require a valid session cookie for a user whose role is `admin`.
+Pasang dependency dan jalankan frontend serta API di terminal terpisah:
 
-- `GET /api/admin/projects` and `GET /api/admin/portfolios` list records.
-- `POST`, `PUT /:id`, and `DELETE /:id` on `/api/admin/projects` manage projects. Project status must be `open`, `in_progress`, or `done`.
-- `POST`, `PUT /:id`, and `DELETE /:id` on `/api/admin/portfolios` manage portfolio records.
-- `GET /api/admin/project-requests` lists requests. `PATCH /api/admin/project-requests/:id/status` updates status to `pending`, `approved`, or `rejected`.
+```powershell
+npm ci
+npm run dev
+```
 
-## Project request API
+```powershell
+cd server
+npm ci
+npm run dev
+```
 
-`POST /api/project-requests` accepts a JSON body with `projectName`, `description`, `name`, and `email`. It creates a pending request and returns `201` with a `requestId`; invalid input returns `400`.
+Frontend berjalan di `http://localhost:5173` dan API di `http://localhost:5000`.
+
+## Ringkasan API
+
+| Endpoint | Kegunaan |
+|---|---|
+| `GET /api/health` | Memeriksa status API |
+| `GET /api/projects` | Melihat daftar project |
+| `GET /api/portfolios` | Melihat daftar portofolio |
+| `POST /api/project-requests` | Mengirim pengajuan project |
+| `/api/auth/*` | Registrasi, login, sesi, verifikasi, dan pemulihan akun |
+| `/api/admin/*` | Pengelolaan project, portofolio, dan pengajuan; perlu sesi admin |
+
+## Pengujian dan build
+
+Jalankan test backend dari folder `server`:
+
+```powershell
+npm test
+```
+
+Build frontend dan jalankan linter dari folder utama:
+
+```powershell
+npm run build
+npm run lint
+```
+
+## Docker
+
+Panduan menjalankan lokal dan deploy dengan HTTPS tersedia di [DOCKER.md](./DOCKER.md). Panduan tersebut mencakup konfigurasi environment, inisialisasi database, dan penggunaan Docker Compose.
