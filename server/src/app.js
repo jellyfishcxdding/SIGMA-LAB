@@ -9,6 +9,7 @@ import contentRoutes from "./routes/content.routes.js";
 import projectRequestRoutes from "./routes/project-request.routes.js";
 
 const app = express();
+app.set("trust proxy", process.env.TRUST_PROXY === "1" ? 1 : false);
 if (process.env.NODE_ENV === "production" && !process.env.CLIENT_URL) {
   throw new Error("CLIENT_URL wajib dikonfigurasi untuk production");
 }
