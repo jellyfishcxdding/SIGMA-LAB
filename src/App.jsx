@@ -6,6 +6,7 @@ import Home from './pages/Home.jsx'
 import Landing from './pages/Landing.jsx'
 import Portfolio from './pages/Portofolio.jsx'
 import Projects from './pages/Project.jsx'
+import Profile from './pages/Profile.jsx'
 import { Footer, Header } from './components/SiteLayout.jsx'
 import './App.css'
 
@@ -21,6 +22,7 @@ const routes = {
   '/resend-verification': ResendVerification,
   '/verify-email': VerifyEmail,
   '/reset-password': ResetPassword,
+  '/profile': Profile,
 }
 
 function App() {

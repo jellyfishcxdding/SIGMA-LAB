@@ -13,7 +13,30 @@ const maximumPasswordBytes = 72;
 const dummyPasswordHash = bcrypt.hashSync("not-a-real-user-password", 10);
 
 const normalizeEmail = (email) => email.trim().toLowerCase();
-const publicUser = ({ id, name, email, role }) => ({ id, name, email, role });
+const publicUser = ({
+  id,
+  name,
+  email,
+  role,
+  account_role,
+  phone,
+  student_id,
+  department,
+  bio,
+  avatar_url,
+}) => ({
+  id,
+  name,
+  email,
+  role,
+  accountRole: account_role || "mahasiswa",
+  phone: phone || "",
+  studentId: student_id || "",
+  department: department || "",
+  bio: bio || "",
+  avatarUrl: avatar_url || "",
+});
+const accountRoles = new Set(["mahasiswa", "dosen", "dosen_pembimbing_klub"]);
 const isValidEmail = (email) => (
   typeof email === "string" &&
   email.trim().length <= 150 &&
@@ -75,12 +98,16 @@ async function consumeAuthToken(token, purpose, updateUser) {
 }
 
 export async function register(req, res) {
-  const { name, email, password } = req.body ?? {};
+  const { name, email, password, accountRole, studentId, phone } = req.body ?? {};
+  const normalizedAccountRole = accountRoles.has(accountRole) ? accountRole : "mahasiswa";
 
   if (
     typeof name !== "string" ||
     !name.trim() ||
     name.trim().length > 100 ||
+    (accountRole !== undefined && !accountRoles.has(accountRole)) ||
+    (studentId !== undefined && (typeof studentId !== "string" || studentId.length > 50)) ||
+    (phone !== undefined && (typeof phone !== "string" || phone.length > 32)) ||
     !validateCredentials({ email, password }) ||
     !validatePassword(password)
   ) {
@@ -98,8 +125,17 @@ export async function register(req, res) {
 
     const hash = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      "INSERT INTO users (name, email, password, email_verified) VALUES (?, ?, ?, 0)",
-      [name.trim(), normalizedEmail, hash]
+      `INSERT INTO users
+       (name, email, password, email_verified, account_role, student_id, phone)
+       VALUES (?, ?, ?, 0, ?, ?, ?)`,
+      [
+        name.trim(),
+        normalizedEmail,
+        hash,
+        normalizedAccountRole,
+        typeof studentId === "string" ? studentId.trim() || null : null,
+        typeof phone === "string" ? phone.trim() || null : null,
+      ]
     );
 
     try {
@@ -134,7 +170,8 @@ export async function login(req, res) {
 
   try {
     const [rows] = await pool.query(
-      `SELECT id, name, email, password, role, email_verified, session_version
+      `SELECT id, name, email, password, role, account_role, phone, student_id,
+              department, bio, avatar_url, email_verified, session_version
        FROM users WHERE email = ?`,
       [normalizeEmail(email)]
     );
@@ -195,7 +232,8 @@ export async function googleLogin(req, res) {
 
   try {
     const [googleUsers] = await pool.query(
-      `SELECT id, name, email, role, google_id, email_verified, session_version
+      `SELECT id, name, email, role, account_role, phone, student_id, department, bio,
+              avatar_url, google_id, email_verified, session_version
        FROM users WHERE google_id = ?`,
       [payload.sub]
     );
@@ -227,6 +265,7 @@ export async function googleLogin(req, res) {
         name,
         email,
         role: "user",
+        account_role: "mahasiswa",
         email_verified: 1,
         session_version: 0,
       };
@@ -341,11 +380,106 @@ export function logout(req, res) {
 export async function me(req, res) {
   try {
     const [rows] = await pool.query(
-      "SELECT id, name, email, role, email_verified FROM users WHERE id = ?",
+      `SELECT id, name, email, role, account_role, phone, student_id, department, bio,
+              avatar_url, email_verified
+       FROM users WHERE id = ?`,
       [req.user.id]
     );
     if (!rows[0]) return res.status(404).json({ message: "User tidak ditemukan" });
     return res.json({ user: publicUser(rows[0]), emailVerified: Boolean(rows[0].email_verified) });
+  } catch (error) {
+    return sendDatabaseError(res, error);
+  }
+}
+
+export async function updateProfile(req, res) {
+  const { name, accountRole, phone, studentId, department, bio, avatarUrl } = req.body ?? {};
+
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    name.trim().length > 100 ||
+    !accountRoles.has(accountRole) ||
+    (typeof phone !== "string" && phone !== undefined) ||
+    (typeof studentId !== "string" && studentId !== undefined) ||
+    (typeof department !== "string" && department !== undefined) ||
+    (typeof bio !== "string" && bio !== undefined) ||
+    (typeof avatarUrl !== "string" && avatarUrl !== undefined)
+  ) {
+    return res.status(400).json({ message: "Data profil tidak valid" });
+  }
+
+  const normalized = {
+    phone: String(phone || "").trim().slice(0, 32) || null,
+    studentId: String(studentId || "").trim().slice(0, 50) || null,
+    department: String(department || "").trim().slice(0, 150) || null,
+    bio: String(bio || "").trim().slice(0, 500) || null,
+    avatarUrl: String(avatarUrl || "").trim().slice(0, 255) || null,
+  };
+
+  if (normalized.avatarUrl && !/^https?:\/\//i.test(normalized.avatarUrl)) {
+    return res.status(400).json({ message: "URL avatar harus menggunakan HTTP atau HTTPS" });
+  }
+
+  try {
+    await pool.query(
+      `UPDATE users
+       SET name = ?, account_role = ?, phone = ?, student_id = ?, department = ?,
+           bio = ?, avatar_url = ?
+       WHERE id = ?`,
+      [
+        name.trim(),
+        accountRole,
+        normalized.phone,
+        normalized.studentId,
+        normalized.department,
+        normalized.bio,
+        normalized.avatarUrl,
+        req.user.id,
+      ]
+    );
+
+    const [rows] = await pool.query(
+      `SELECT id, name, email, role, account_role, phone, student_id, department, bio,
+              avatar_url, email_verified
+       FROM users WHERE id = ?`,
+      [req.user.id]
+    );
+    if (!rows[0]) return res.status(404).json({ message: "User tidak ditemukan" });
+    return res.json({ user: publicUser(rows[0]), emailVerified: Boolean(rows[0].email_verified) });
+  } catch (error) {
+    return sendDatabaseError(res, error);
+  }
+}
+
+export async function changePassword(req, res) {
+  const { currentPassword, newPassword } = req.body ?? {};
+  if (
+    typeof currentPassword !== "string" ||
+    typeof newPassword !== "string" ||
+    !validatePassword(newPassword)
+  ) {
+    return res.status(400).json({
+      message: `Password baru harus ${minimumPasswordLength}-${maximumPasswordBytes} byte`,
+    });
+  }
+
+  try {
+    const [rows] = await pool.query(
+      "SELECT password FROM users WHERE id = ?",
+      [req.user.id]
+    );
+    const passwordHash = rows[0]?.password;
+    if (!passwordHash || !(await bcrypt.compare(currentPassword, passwordHash))) {
+      return res.status(400).json({ message: "Password saat ini salah" });
+    }
+
+    const nextHash = await bcrypt.hash(newPassword, 10);
+    await pool.query(
+      "UPDATE users SET password = ?, session_version = session_version + 1 WHERE id = ?",
+      [nextHash, req.user.id]
+    );
+    return res.json({ message: "Password berhasil diubah. Silakan masuk kembali." });
   } catch (error) {
     return sendDatabaseError(res, error);
   }

@@ -59,11 +59,6 @@ function Home() {
             <a className="button button--primary" href="/portfolio">Lihat Portofolio <span aria-hidden="true">↗</span></a>
             <a className="button button--outline" href="/projects#request">Request Project</a>
           </div>
-          <div className="hero__account-links">
-            <span>Belum punya akun? <a href="/register">Daftar</a></span>
-            <i />
-            <span>Sudah punya akun? <a href="/login">Login</a></span>
-          </div>
         </div>
         <DashboardArt />
       </section>

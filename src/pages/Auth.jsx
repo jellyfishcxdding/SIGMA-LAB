@@ -29,7 +29,7 @@ function AuthPage({ mode }) {
   const [googleError, setGoogleError] = useState('')
   const googleButtonRef = useRef(null)
   const redirect = new URLSearchParams(window.location.search).get('redirect')
-  const allowedRedirects = ['/about', '/portfolio', '/projects', '/home']
+  const allowedRedirects = ['/about', '/portfolio', '/projects', '/home', '/profile']
   const postAuthRedirect = allowedRedirects.includes(redirect) ? redirect : '/home'
   const loginHref = isRegister ? `/login${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''}` : postAuthRedirect
   const registerHref = `/register${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''}`
@@ -138,7 +138,14 @@ function AuthPage({ mode }) {
     setSubmitting(true)
     try {
       const body = isRegister
-        ? { name: String(form.get('name') || '').trim(), email, password }
+          ? {
+              name: String(form.get('name') || '').trim(),
+              email,
+              password,
+              accountRole: String(form.get('accountRole') || 'mahasiswa'),
+              studentId: String(form.get('studentId') || '').trim(),
+              phone: String(form.get('phone') || '').trim(),
+            }
         : { email, password, remember: form.get('remember') === 'on' }
       const response = await fetch(`${apiUrl}/api/auth/${isRegister ? 'register' : 'login'}`, {
         method: 'POST',
@@ -265,6 +272,14 @@ function AuthPage({ mode }) {
                     />
                   </label>
                 </div>
+                <label className="auth-field">
+                  Saya sebagai
+                  <select name="accountRole" defaultValue="mahasiswa" className="auth-select">
+                    <option value="mahasiswa">Mahasiswa</option>
+                    <option value="dosen">Dosen</option>
+                    <option value="dosen_pembimbing_klub">Dosen Pembimbing Klub</option>
+                  </select>
+                </label>
               </>
             )}
 

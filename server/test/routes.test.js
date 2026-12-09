@@ -225,6 +225,70 @@ describe("API routes and input validation", () => {
     assert.equal(queryCalls.length, 0);
   });
 
+  it("returns and updates authenticated user profile fields", async () => {
+    queryHandler = async (sql) => {
+      if (sql.includes("SELECT id, role, session_version")) {
+        return [[{ id: 7, role: "user", session_version: 0 }], []];
+      }
+      if (sql.includes("UPDATE users")) {
+        return [{ affectedRows: 1 }, []];
+      }
+      return [[{
+        id: 7,
+        name: "Alex Mahasiswa",
+        email: "alex@example.test",
+        role: "user",
+        account_role: "mahasiswa",
+        phone: "08123456789",
+        student_id: "123456",
+        department: "Teknik Informatika",
+        bio: "Pengembang web",
+        avatar_url: null,
+        email_verified: 1,
+      }], []];
+    };
+
+    const headers = {
+      Cookie: sessionCookie("user"),
+      Origin: process.env.CLIENT_URL,
+    };
+    const getResponse = await request("/api/auth/me", { headers });
+    assert.equal(getResponse.status, 200);
+    assert.equal((await getResponse.json()).user.accountRole, "mahasiswa");
+
+    const updateResponse = await jsonRequest("/api/auth/profile", {
+      name: "Alex Mahasiswa",
+      accountRole: "dosen_pembimbing_klub",
+      phone: "08123456789",
+      studentId: "123456",
+      department: "Teknik Informatika",
+      bio: "Pembimbing klub",
+      avatarUrl: "",
+    }, { ...{ headers }, method: "PUT" });
+    assert.equal(updateResponse.status, 200);
+  });
+
+  it("rejects an invalid account role during profile update", async () => {
+    queryHandler = async (sql) => {
+      if (sql.includes("SELECT id, role, session_version")) {
+        return [[{ id: 7, role: "user", session_version: 0 }], []];
+      }
+      throw new Error("Unexpected profile query");
+    };
+
+    const response = await jsonRequest("/api/auth/profile", {
+      name: "Alex",
+      accountRole: "superuser",
+    }, {
+      headers: {
+        Cookie: sessionCookie("user"),
+        Origin: process.env.CLIENT_URL,
+      },
+      method: "PUT",
+    });
+    assert.equal(response.status, 400);
+  });
+
   it("returns a JSON 400 response for malformed JSON", async () => {
     const response = await request("/api/project-requests", {
       method: "POST",

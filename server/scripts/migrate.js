@@ -2,6 +2,11 @@ import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import mysql from "mysql2/promise";
 import process from "node:process";
+import dotenv from "dotenv";
+
+dotenv.config({
+  path: fileURLToPath(new URL("../.env", import.meta.url)),
+});
 
 const migrationDirectory = fileURLToPath(
   new URL("../database/migrations/", import.meta.url)

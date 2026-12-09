@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const navigation = [
   { label: 'Beranda', href: '/home' },
@@ -23,8 +23,24 @@ export function Brand({ light = false }) {
 
 export function Header({ pathname }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [authenticated, setAuthenticated] = useState(false)
   const isLandingPage = pathname === '/'
   const links = isLandingPage ? landingNavigation : navigation
+  const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '')
+
+  useEffect(() => {
+    let active = true
+    fetch(`${apiUrl}/api/auth/me`, { credentials: 'include' })
+      .then((response) => {
+        if (active) setAuthenticated(response.ok)
+      })
+      .catch(() => {
+        if (active) setAuthenticated(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [apiUrl])
 
   return (
     <header className={`site-header${isLandingPage ? ' site-header--landing' : ''}`}>
@@ -55,13 +71,23 @@ export function Header({ pathname }) {
           ))}
           {isLandingPage ? (
             <>
-              <a className="site-nav__link" href="/login" onClick={() => setMenuOpen(false)}>Masuk</a>
-              <a className="header-cta" href="/register" onClick={() => setMenuOpen(false)}>
-                Daftar <span aria-hidden="true">↗</span>
-              </a>
+              {authenticated ? (
+                <a className="header-cta" href="/profile" onClick={() => setMenuOpen(false)}>
+                  Profil <span aria-hidden="true">↗</span>
+                </a>
+              ) : (
+                <>
+                  <a className="site-nav__link" href="/login" onClick={() => setMenuOpen(false)}>Masuk</a>
+                  <a className="header-cta" href="/register" onClick={() => setMenuOpen(false)}>
+                    Daftar <span aria-hidden="true">↗</span>
+                  </a>
+                </>
+              )}
             </>
           ) : (
-            <a className="header-cta" href="/projects#request">Ajukan ide <span aria-hidden="true">↗</span></a>
+            <a className="header-cta" href={authenticated ? '/profile' : '/projects#request'}>
+              {authenticated ? 'Profil' : 'Ajukan ide'} <span aria-hidden="true">↗</span>
+            </a>
           )}
         </nav>
       </div>

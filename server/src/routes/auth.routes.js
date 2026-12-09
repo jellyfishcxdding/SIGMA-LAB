@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  changePassword,
   forgotPassword,
   googleLogin,
   login,
@@ -8,6 +9,7 @@ import {
   register,
   resendVerification,
   resetPassword,
+  updateProfile,
   verifyEmail,
 } from "../controllers/auth.controller.js";
 import { authenticate, requireTrustedOrigin } from "../middleware/auth.js";
@@ -30,5 +32,7 @@ router.post("/forgot-password", emailSendLimiter, forgotPassword);
 router.post("/reset-password", tokenActionLimiter, resetPassword);
 router.post("/logout", logout);
 router.get("/me", authenticate, me);
+router.put("/profile", authenticate, updateProfile);
+router.put("/change-password", authenticate, changePassword);
 
 export default router;

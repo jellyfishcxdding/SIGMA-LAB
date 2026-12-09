@@ -85,6 +85,12 @@ CREATE TABLE `users` (
   `password` varchar(255) DEFAULT NULL,
   `google_id` varchar(255) DEFAULT NULL,
   `role` enum('user','admin') NOT NULL DEFAULT 'user',
+  `account_role` enum('mahasiswa','dosen','dosen_pembimbing_klub') NOT NULL DEFAULT 'mahasiswa',
+  `phone` varchar(32) DEFAULT NULL,
+  `student_id` varchar(50) DEFAULT NULL,
+  `department` varchar(150) DEFAULT NULL,
+  `bio` varchar(500) DEFAULT NULL,
+  `avatar_url` varchar(255) DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -174,7 +180,8 @@ CREATE TABLE `schema_migrations` (
 
 INSERT INTO `schema_migrations` (`version`) VALUES
   ('20261130_add_google_oauth.sql'),
-  ('20261201_auth_security.sql');
+  ('20261201_auth_security.sql'),
+  ('20261209_user_profiles.sql');
 
 --
 -- Constraints for dumped tables
