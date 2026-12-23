@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Brand } from '../components/SiteLayout.jsx'
+import { useAuth } from '../context/useAuth.js'
+import { loadGoogleIdentityScript, requestGoogleAccessToken } from '../utils/googleAuth.js'
 
 function AuthIllustration() {
   return (
@@ -20,102 +22,81 @@ function AuthIllustration() {
 
 function AuthPage({ mode }) {
   const isRegister = mode === 'register'
+  const { apiUrl, isAuthenticated, setSession } = useAuth()
   const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [googleLoading, setGoogleLoading] = useState(false)
   const [error, setError] = useState('')
   const [googleError, setGoogleError] = useState('')
-  const googleButtonRef = useRef(null)
-  const redirect = new URLSearchParams(window.location.search).get('redirect')
-  const allowedRedirects = ['/about', '/portfolio', '/projects', '/home']
+
+  const params = new URLSearchParams(window.location.search)
+  const redirect = params.get('redirect')
+  const allowedRedirects = ['/about', '/portfolio', '/projects', '/home', '/profile']
   const postAuthRedirect = allowedRedirects.includes(redirect) ? redirect : '/home'
-  const loginHref = isRegister ? `/login${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''}` : postAuthRedirect
+  const loginHref = isRegister
+    ? `/login${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''}`
+    : postAuthRedirect
   const registerHref = `/register${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''}`
 
   const title = isRegister ? 'Daftar' : 'Masuk'
-  const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '')
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
+  const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
 
   useEffect(() => {
-    if (isRegister) return undefined
+    if (isAuthenticated) {
+      window.location.replace(postAuthRedirect)
+    }
+  }, [isAuthenticated, postAuthRedirect])
 
-    if (!googleClientId) return undefined
+  useEffect(() => {
+    if (!googleClientId) return
+    loadGoogleIdentityScript().catch(() => {
+      // Error will be surfaced cleanly if the user clicks the Google button
+    })
+  }, [googleClientId])
 
-    const renderGoogleButton = () => {
-      if (!googleButtonRef.current || !window.google?.accounts?.id) {
-        setGoogleError('Google Sign-In gagal dimuat. Coba muat ulang halaman.')
-        return
+  async function handleGoogleAuth() {
+    setError('')
+    setGoogleError('')
+
+    if (!googleClientId) {
+      setGoogleError('Login Google belum dikonfigurasi. Tambahkan VITE_GOOGLE_CLIENT_ID di file .env.')
+      return
+    }
+
+    setGoogleLoading(true)
+    try {
+      if (!window.google?.accounts?.oauth2) {
+        await loadGoogleIdentityScript()
       }
 
-      googleButtonRef.current.replaceChildren()
-      window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: async ({ credential }) => {
-          if (!credential) {
-            setGoogleError('Token Google tidak ditemukan.')
-            return
-          }
+      const accessToken = await requestGoogleAccessToken(googleClientId)
 
-          setGoogleError('')
-          setSubmitting(true)
-          try {
-            const response = await fetch(`${apiUrl}/api/auth/google`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ credential }),
-            })
-            const data = await response.json().catch(() => ({}))
-
-            if (!response.ok) {
-              throw new Error(data.message || 'Login Google gagal')
-            }
-
-            localStorage.setItem('sigma_token', data.token)
-            localStorage.setItem('sigma_user', JSON.stringify(data.user))
-            window.location.assign(postAuthRedirect)
-          } catch (requestError) {
-            setGoogleError(requestError.message || 'Tidak dapat terhubung ke server')
-          } finally {
-            setSubmitting(false)
-          }
-        },
+      const response = await fetch(`${apiUrl}/api/auth/google`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accessToken }),
       })
-      window.google.accounts.id.renderButton(googleButtonRef.current, {
-        theme: 'outline',
-        size: 'large',
-        text: 'continue_with',
-        shape: 'rectangular',
-        width: Math.min(400, googleButtonRef.current.clientWidth),
-      })
-    }
+      const data = await response.json().catch(() => ({}))
 
-    const scriptUrl = 'https://accounts.google.com/gsi/client'
-    let script = document.querySelector(`script[src="${scriptUrl}"]`)
-    const handleLoad = () => renderGoogleButton()
-    const handleError = () => setGoogleError('Google Sign-In gagal dimuat. Coba muat ulang halaman.')
-
-    if (window.google?.accounts?.id) {
-      renderGoogleButton()
-    } else {
-      if (!script) {
-        script = document.createElement('script')
-        script.src = scriptUrl
-        script.async = true
-        script.defer = true
-        document.head.appendChild(script)
+      if (!response.ok) {
+        throw new Error(data.message || 'Login dengan Google gagal. Silakan coba lagi.')
       }
-      script.addEventListener('load', handleLoad)
-      script.addEventListener('error', handleError)
-    }
 
-    return () => {
-      script?.removeEventListener('load', handleLoad)
-      script?.removeEventListener('error', handleError)
+      setSession(data.token, data.user)
+      window.location.assign(postAuthRedirect)
+    } catch (requestError) {
+      const message = requestError?.message === 'Failed to fetch'
+        ? 'Tidak dapat terhubung ke server. Pastikan backend Sigma Lab sedang berjalan.'
+        : (requestError?.message || 'Gagal masuk dengan Google. Silakan coba lagi.')
+      setGoogleError(message)
+      setGoogleLoading(false)
     }
-  }, [apiUrl, googleClientId, isRegister, postAuthRedirect])
+  }
 
   async function handleSubmit(event) {
     event.preventDefault()
     setError('')
+    setGoogleError('')
 
     const form = new FormData(event.currentTarget)
     const email = String(form.get('email') || '').trim()
@@ -148,15 +129,18 @@ function AuthPage({ mode }) {
         throw new Error(data.message || 'Permintaan gagal')
       }
 
-      localStorage.setItem('sigma_token', data.token)
-      localStorage.setItem('sigma_user', JSON.stringify(data.user))
+      setSession(data.token, data.user)
       window.location.assign(postAuthRedirect)
     } catch (requestError) {
-      setError(requestError.message || 'Tidak dapat terhubung ke server')
-    } finally {
+      const message = requestError?.message === 'Failed to fetch'
+        ? 'Tidak dapat terhubung ke server. Pastikan backend Sigma Lab sedang berjalan.'
+        : (requestError?.message || 'Tidak dapat terhubung ke server')
+      setError(message)
       setSubmitting(false)
     }
   }
+
+  const isBusy = submitting || googleLoading
 
   return (
     <div className={`auth-page${isRegister ? ' auth-page--register' : ''}`}>
@@ -194,7 +178,7 @@ function AuthPage({ mode }) {
               <>
                 <label className="auth-field">
                   Nama Lengkap
-                  <input name="name" autoComplete="name" placeholder="Nama lengkap" />
+                  <input name="name" autoComplete="name" placeholder="Nama lengkap" disabled={isBusy} />
                 </label>
                 <div className="auth-form__row">
                   <label className="auth-field">
@@ -204,6 +188,7 @@ function AuthPage({ mode }) {
                       autoComplete="off"
                       inputMode="numeric"
                       placeholder="Nomor induk"
+                      disabled={isBusy}
                     />
                   </label>
                   <label className="auth-field">
@@ -214,6 +199,7 @@ function AuthPage({ mode }) {
                       inputMode="tel"
                       autoComplete="tel"
                       placeholder="08xx xxxx xxxx"
+                      disabled={isBusy}
                     />
                   </label>
                 </div>
@@ -228,6 +214,7 @@ function AuthPage({ mode }) {
                 inputMode="email"
                 autoComplete="email"
                 placeholder="nama@email.com"
+                disabled={isBusy}
               />
             </label>
 
@@ -239,6 +226,7 @@ function AuthPage({ mode }) {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={isRegister ? 'new-password' : 'current-password'}
                   placeholder={isRegister ? 'Min. 8 karakter' : 'Masukkan password'}
+                  disabled={isBusy}
                 />
                 <button
                   className="auth-password__toggle"
@@ -260,10 +248,11 @@ function AuthPage({ mode }) {
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     placeholder="Ulangi password"
+                    disabled={isBusy}
                   />
                 </label>
                 <label className="auth-check">
-                  <input name="terms" type="checkbox" />
+                  <input name="terms" type="checkbox" disabled={isBusy} />
                   <span>Saya setuju dengan syarat dan ketentuan Sigma Lab</span>
                 </label>
               </>
@@ -272,7 +261,7 @@ function AuthPage({ mode }) {
             {!isRegister && (
               <div className="auth-form__options">
                 <label className="auth-check">
-                  <input name="remember" type="checkbox" />
+                  <input name="remember" type="checkbox" disabled={isBusy} />
                   <span>Ingat saya</span>
                 </label>
                 <button className="auth-inline-button" type="button">
@@ -283,21 +272,35 @@ function AuthPage({ mode }) {
 
             {error && <p className="auth-error" role="alert">{error}</p>}
 
-            <button className="auth-submit" type="submit" disabled={submitting}>
+            <button className="auth-submit" type="submit" disabled={isBusy}>
               {submitting ? 'Memproses...' : isRegister ? 'Buat Akun' : 'Masuk'}
             </button>
           </form>
 
-          {!isRegister && (
-            <>
-              <div className="auth-divider"><span>atau</span></div>
-              <div className="auth-google" ref={googleButtonRef} />
-              {(googleError || (!googleClientId && 'Login Google belum dikonfigurasi.')) && (
-                <p className="auth-error" role="alert">
-                  {googleError || 'Login Google belum dikonfigurasi.'}
-                </p>
-              )}
-            </>
+          <div className="auth-divider"><span>atau</span></div>
+          <button
+            className="auth-google"
+            type="button"
+            onClick={handleGoogleAuth}
+            disabled={isBusy}
+            aria-busy={googleLoading}
+          >
+            {googleLoading ? (
+              <span className="auth-google__spinner" aria-hidden="true" />
+            ) : (
+              <span className="auth-google__mark" aria-hidden="true">G</span>
+            )}
+            {googleLoading
+              ? 'Menghubungkan ke Google...'
+              : isRegister
+                ? 'Daftar dengan Google'
+                : 'Masuk dengan Google'}
+          </button>
+
+          {googleError && (
+            <p className="auth-error auth-error--google" role="alert">
+              {googleError}
+            </p>
           )}
 
           <p className="auth-card__switch">

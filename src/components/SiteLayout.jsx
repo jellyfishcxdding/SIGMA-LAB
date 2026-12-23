@@ -1,4 +1,14 @@
 import { useState } from 'react'
+import { useAuth } from '../context/useAuth.js'
+
+function getInitials(name = '') {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'SL'
+}
 
 const navigation = [
   { label: 'Beranda', href: '/home' },
@@ -23,6 +33,7 @@ export function Brand({ light = false }) {
 
 export function Header({ pathname }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const { user, isAuthenticated, logout } = useAuth()
   const isLandingPage = pathname === '/'
   const links = isLandingPage ? landingNavigation : navigation
 
@@ -54,14 +65,79 @@ export function Header({ pathname }) {
             </a>
           ))}
           {isLandingPage ? (
-            <>
-              <a className="site-nav__link" href="/login" onClick={() => setMenuOpen(false)}>Masuk</a>
-              <a className="header-cta" href="/register" onClick={() => setMenuOpen(false)}>
-                Daftar <span aria-hidden="true">↗</span>
-              </a>
-            </>
+            isAuthenticated ? (
+              <div className="header-user">
+                <a
+                  className="header-user__profile"
+                  href="/profile"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  {user.avatar_url ? (
+                    <img
+                      className="header-user__avatar"
+                      src={user.avatar_url}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="header-user__initials" aria-hidden="true">
+                      {getInitials(user.name)}
+                    </span>
+                  )}
+                  <span>{user.name.split(' ')[0]}</span>
+                </a>
+                <a className="header-cta" href="/home" onClick={() => setMenuOpen(false)}>
+                  Beranda <span aria-hidden="true">↗</span>
+                </a>
+              </div>
+            ) : (
+              <>
+                <a className="site-nav__link" href="/login" onClick={() => setMenuOpen(false)}>Masuk</a>
+                <a className="header-cta" href="/register" onClick={() => setMenuOpen(false)}>
+                  Daftar <span aria-hidden="true">↗</span>
+                </a>
+              </>
+            )
           ) : (
-            <a className="header-cta" href="/projects#request">Ajukan ide <span aria-hidden="true">↗</span></a>
+            <div className="header-actions">
+              <a className="header-cta" href="/projects#request" onClick={() => setMenuOpen(false)}>
+                Ajukan ide <span aria-hidden="true">↗</span>
+              </a>
+              {isAuthenticated && (
+                <div className="header-user">
+                  <a
+                    className={`header-user__profile${pathname === '/profile' ? ' is-active' : ''}`}
+                    href="/profile"
+                    aria-current={pathname === '/profile' ? 'page' : undefined}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    {user.avatar_url ? (
+                      <img
+                        className="header-user__avatar"
+                        src={user.avatar_url}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span className="header-user__initials" aria-hidden="true">
+                        {getInitials(user.name)}
+                      </span>
+                    )}
+                    <span>{user.name.split(' ')[0]}</span>
+                  </a>
+                  <button
+                    className="header-user__logout"
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      logout('/login')
+                    }}
+                  >
+                    Keluar
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </nav>
       </div>
@@ -70,6 +146,11 @@ export function Header({ pathname }) {
 }
 
 export function Footer() {
+  const { isAuthenticated } = useAuth()
+  const aboutHref = isAuthenticated ? '/about' : '/login?redirect=/about'
+  const portfolioHref = isAuthenticated ? '/portfolio' : '/login?redirect=/portfolio'
+  const projectsHref = isAuthenticated ? '/projects' : '/login?redirect=/projects'
+
   return (
     <footer className="site-footer">
       <div className="site-footer__main">
@@ -79,9 +160,9 @@ export function Footer() {
         </div>
         <div className="site-footer__links">
           <h2>Jelajahi Sigma Lab</h2>
-          <a href="/login?redirect=/about">Tentang kami <span aria-hidden="true">↗</span></a>
-          <a href="/login?redirect=/portfolio">Portofolio <span aria-hidden="true">↗</span></a>
-          <a href="/login?redirect=/projects">Project <span aria-hidden="true">↗</span></a>
+          <a href={aboutHref}>Tentang kami <span aria-hidden="true">↗</span></a>
+          <a href={portfolioHref}>Portofolio <span aria-hidden="true">↗</span></a>
+          <a href={projectsHref}>Project <span aria-hidden="true">↗</span></a>
         </div>
         <div className="site-footer__contact">
           <span className="eyebrow">PUNYA IDE?</span>
@@ -123,6 +204,7 @@ export function DashboardArt({ compact = false }) {
 }
 
 export function RequestForm() {
+  const { user } = useAuth()
   const [submitted, setSubmitted] = useState(false)
 
   function handleSubmit(event) {
@@ -151,11 +233,11 @@ export function RequestForm() {
           <div className="request-form__row">
             <label>
               Nama
-              <input name="name" placeholder="Nama kamu" required />
+              <input name="name" defaultValue={user?.name || ''} placeholder="Nama kamu" required />
             </label>
             <label>
               Email
-              <input name="email" type="email" placeholder="nama@email.com" required />
+              <input name="email" type="email" defaultValue={user?.email || ''} placeholder="nama@email.com" required />
             </label>
           </div>
           <button className="button button--primary button--full" type="submit">

@@ -1,5 +1,6 @@
 import { PortfolioCard } from '../components/ProjectCards.jsx'
 import { DashboardArt } from '../components/SiteLayout.jsx'
+import { useAuth } from '../context/useAuth.js'
 import { portfolioProjects } from '../data/projects.js'
 
 const programs = [
@@ -45,6 +46,8 @@ const learningTracks = [
 ]
 
 function Home() {
+  const { user, isAuthenticated } = useAuth()
+
   return (
     <>
       <section className="hero">
@@ -60,9 +63,19 @@ function Home() {
             <a className="button button--outline" href="/projects#request">Request Project</a>
           </div>
           <div className="hero__account-links">
-            <span>Belum punya akun? <a href="/register">Daftar</a></span>
-            <i />
-            <span>Sudah punya akun? <a href="/login">Login</a></span>
+            {isAuthenticated ? (
+              <>
+                <span>Masuk sebagai <strong>{user.name}</strong></span>
+                <i />
+                <a href="/profile">Lihat Profil</a>
+              </>
+            ) : (
+              <>
+                <span>Belum punya akun? <a href="/register">Daftar</a></span>
+                <i />
+                <span>Sudah punya akun? <a href="/login">Login</a></span>
+              </>
+            )}
           </div>
         </div>
         <DashboardArt />

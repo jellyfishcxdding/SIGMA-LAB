@@ -5,8 +5,12 @@ import authRoutes from "./routes/auth.routes.js";
 
 const app = express();
 
+const allowedOrigins = process.env.CLIENT_URL
+  ? process.env.CLIENT_URL.split(",").map((origin) => origin.trim()).filter(Boolean)
+  : [];
+
 app.use(cors({
-  origin: process.env.CLIENT_URL || "*",
+  origin: allowedOrigins.length > 0 ? allowedOrigins : "*",
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 }));
 
