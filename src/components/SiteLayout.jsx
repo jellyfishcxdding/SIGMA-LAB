@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 const navigation = [
   { label: 'Beranda', href: '/home' },
@@ -23,8 +23,24 @@ export function Brand({ light = false }) {
 
 export function Header({ pathname }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [authenticated, setAuthenticated] = useState(false)
   const isLandingPage = pathname === '/'
   const links = isLandingPage ? landingNavigation : navigation
+  const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '')
+
+  useEffect(() => {
+    let active = true
+    fetch(`${apiUrl}/api/auth/me`, { credentials: 'include' })
+      .then((response) => {
+        if (active) setAuthenticated(response.ok)
+      })
+      .catch(() => {
+        if (active) setAuthenticated(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [apiUrl])
 
   return (
     <header className={`site-header${isLandingPage ? ' site-header--landing' : ''}`}>
@@ -61,7 +77,9 @@ export function Header({ pathname }) {
               </a>
             </>
           ) : (
-            <a className="header-cta" href="/projects#request">Ajukan ide <span aria-hidden="true">↗</span></a>
+            <a className="header-cta" href={authenticated ? '/profile' : '/projects#request'}>
+              {authenticated ? 'Profil' : 'Ajukan ide'} <span aria-hidden="true">↗</span>
+            </a>
           )}
         </nav>
       </div>
@@ -124,11 +142,43 @@ export function DashboardArt({ compact = false }) {
 
 export function RequestForm() {
   const [submitted, setSubmitted] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/$/, '')
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
-    setSubmitted(true)
-    event.currentTarget.reset()
+    setError('')
+    setSubmitting(true)
+
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const body = {
+      projectName: String(form.get('projectName') || ''),
+      description: String(form.get('description') || ''),
+      name: String(form.get('name') || ''),
+      email: String(form.get('email') || ''),
+    }
+
+    try {
+      const response = await fetch(`${apiUrl}/api/project-requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const data = await response.json().catch(() => ({}))
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Request project gagal dikirim')
+      }
+
+      setSubmitted(true)
+      formElement.reset()
+    } catch (requestError) {
+      setError(requestError.message || 'Tidak dapat terhubung ke server')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -136,7 +186,7 @@ export function RequestForm() {
       <h3>{submitted ? 'Terima kasih!' : 'Formulir ide project'}</h3>
       {submitted ? (
         <p className="form-success" role="status">
-          Terima kasih! Form ini belum terhubung ke layanan pengiriman, jadi permintaanmu belum terkirim.
+          Terima kasih! Request project kamu berhasil dikirim. Tim Sigma Lab akan menghubungimu.
         </p>
       ) : (
         <>
@@ -155,11 +205,12 @@ export function RequestForm() {
             </label>
             <label>
               Email
-              <input name="email" type="email" placeholder="nama@email.com" required />
+              <input name="email" type="email" maxLength="150" placeholder="nama@email.com" required />
             </label>
           </div>
-          <button className="button button--primary button--full" type="submit">
-            Kirim request <span aria-hidden="true">↗</span>
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <button className="button button--primary button--full" type="submit" disabled={submitting}>
+            {submitting ? 'Mengirim...' : 'Kirim request'} <span aria-hidden="true">↗</span>
           </button>
           <p className="form-note">Kami akan menghubungimu untuk membahas ide ini lebih lanjut.</p>
         </>
