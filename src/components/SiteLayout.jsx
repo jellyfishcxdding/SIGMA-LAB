@@ -71,18 +71,10 @@ export function Header({ pathname }) {
           ))}
           {isLandingPage ? (
             <>
-              {authenticated ? (
-                <a className="header-cta" href="/profile" onClick={() => setMenuOpen(false)}>
-                  Profil <span aria-hidden="true">↗</span>
-                </a>
-              ) : (
-                <>
-                  <a className="site-nav__link" href="/login" onClick={() => setMenuOpen(false)}>Masuk</a>
-                  <a className="header-cta" href="/register" onClick={() => setMenuOpen(false)}>
-                    Daftar <span aria-hidden="true">↗</span>
-                  </a>
-                </>
-              )}
+              <a className="site-nav__link" href="/login" onClick={() => setMenuOpen(false)}>Masuk</a>
+              <a className="header-cta" href="/register" onClick={() => setMenuOpen(false)}>
+                Daftar <span aria-hidden="true">↗</span>
+              </a>
             </>
           ) : (
             <a className="header-cta" href={authenticated ? '/profile' : '/projects#request'}>
